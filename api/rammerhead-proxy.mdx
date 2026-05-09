@@ -1,0 +1,330 @@
+---
+title: "RammerheadProxy class reference"
+description: "Complete reference for RammerheadProxy, the main class that wraps testcafe-hammerhead's Proxy to add routing, pipelines, and session management."
+---
+
+`RammerheadProxy` extends testcafe-hammerhead's `Proxy` class and is the central component of every Rammerhead deployment. It handles HTTP and WebSocket routing, manages request and upgrade pipelines, rewrites server response headers, and integrates with a session store. You create exactly one instance per process and pair it with a session store via `attachToProxy`.
+
+<Note>
+  You should not call `openSession()` directly on `RammerheadProxy`. Use a session store class (such as `RammerheadSessionFileCache` or `RammerheadSessionMemoryStore`) and call `attachToProxy` instead.
+</Note>
+
+## Constructor
+
+```js
+const proxy = new RammerheadProxy(options);
+```
+
+The constructor starts the HTTP server immediately. There is no separate `start()` call.
+
+<ParamField body="logger" type="RammerheadLogging" default="new RammerheadLogging({ logLevel: 'disabled' })">
+  Logger instance used for request traffic and internal debug messages. Defaults to a silent logger.
+</ParamField>
+
+<ParamField body="loggerGetIP" type="(req) => string" default="(req) => req.socket.remoteAddress">
+  Function that extracts the client IP address from an incoming request. Override this when Rammerhead runs behind a reverse proxy that forwards the real IP in a header such as `X-Forwarded-For`.
+</ParamField>
+
+<ParamField body="bindingAddress" type="string" default='"127.0.0.1"'>
+  Hostname or IP address the HTTP server binds to.
+</ParamField>
+
+<ParamField body="port" type="number" default="8080">
+  Port for the primary proxy server to listen on.
+</ParamField>
+
+<ParamField body="crossDomainPort" type="number | null" default="8081">
+  Port used to simulate cross-origin requests. Sites that inspect the `Origin` header require this. Set to `null` to disable cross-domain simulation and run a single server port, but be aware that some sites will break.
+</ParamField>
+
+<ParamField body="dontListen" type="boolean" default="false">
+  When `true`, the HTTP server is created but `listen()` is never called. Use this when integrating with a sticky-session cluster library that manages binding externally.
+</ParamField>
+
+<ParamField body="ssl" type="http.ServerOptions | null" default="null">
+  TLS/SSL options passed directly to Node's `https.createServer`. Set to `null` to use plain HTTP. Provide an object with `key` and `cert` (or `pfx`) to enable HTTPS.
+</ParamField>
+
+<ParamField body="getServerInfo" type="(req) => RammerheadServerInfo">
+  Function that returns the server info object hammerhead uses when rewriting URLs. The default implementation reads `req.headers.host` and detects TLS from the socket. Override this in a reverse-proxy setup where the public hostname, port, or protocol differ from what Node sees.
+
+  <Expandable title="RammerheadServerInfo shape">
+    <ResponseField name="hostname" type="string" required>
+      Public hostname the proxy is reachable at (e.g. `"proxy.example.com"`).
+    </ResponseField>
+    <ResponseField name="port" type="number" required>
+      Public port number.
+    </ResponseField>
+    <ResponseField name="protocol" type='"https:" | "http:"' required>
+      Public protocol string including the trailing colon.
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+<ParamField body="disableLocalStorageSync" type="boolean" default="false">
+  When `true`, the `/syncLocalStorage` route returns 404 and localStorage data is never persisted to the session. Useful if you do not need cross-device localStorage sync and want to reduce server load.
+</ParamField>
+
+<ParamField body="jsCache" type="RammerheadJSAbstractCache" default="new RammerheadJSMemCache(50 * 1024 * 1024)">
+  Cache instance used to store rewritten JavaScript. Defaults to a 50 MB in-memory LRU cache. Swap in `RammerheadJSFileCache` for disk-backed caching that survives restarts and can be shared across cluster workers.
+</ParamField>
+
+<ParamField body="disableHttp2" type="boolean" default="false">
+  When `true`, all sessions created by this proxy disable HTTP/2 on their outgoing connections. This is set globally via `global.rhDisableHttp2` so it applies to every `RammerheadSession` created after the proxy starts.
+</ParamField>
+
+## Properties
+
+### rewriteServerHeaders
+
+```js
+proxy.rewriteServerHeaders
+```
+
+A plain object whose keys are response header names (lowercase) and whose values are transformer functions. Before writing each response, the proxy calls the matching transformer with the current header value. Returning `undefined` removes the header; returning a string replaces it.
+
+The default transformers:
+
+| Header | Effect |
+|---|---|
+| `permissions-policy` | Replaces `sync-xhr` with `sync-yes` so synchronous XHR is not blocked |
+| `feature-policy` | Same replacement as `permissions-policy` |
+| `referrer-policy` | Always set to `no-referrer-when-downgrade` |
+| `report-to` | Removed (avoids leaking proxy endpoint to report collectors) |
+| `cross-origin-embedder-policy` | Removed (allows embedding cross-origin resources) |
+
+You can add, remove, or override entries at runtime:
+
+```js
+// Remove the Content-Security-Policy header from all responses
+proxy.rewriteServerHeaders['content-security-policy'] = () => undefined;
+
+// Override referrer policy
+proxy.rewriteServerHeaders['referrer-policy'] = () => 'no-referrer';
+```
+
+## Methods
+
+### GET
+
+```js
+proxy.GET(route, handler)
+```
+
+Registers an HTTP GET route on the proxy server.
+
+<ParamField path="route" type="string" required>
+  URL path to match, e.g. `'/my-endpoint'`.
+</ParamField>
+
+<ParamField path="handler" type="StaticContent | (req, res) => void" required>
+  Either a static content object `{ content: Buffer, contentType: string }` or a request handler function.
+</ParamField>
+
+---
+
+### POST
+
+```js
+proxy.POST(route, handler)
+```
+
+Registers an HTTP POST route on the proxy server.
+
+<ParamField path="route" type="string" required>
+  URL path to match.
+</ParamField>
+
+<ParamField path="handler" type="StaticContent | (req, res) => void" required>
+  Either a static content object or a request handler function.
+</ParamField>
+
+---
+
+### WS
+
+```js
+proxy.WS(route, handler, websocketOptions?)
+```
+
+Registers a WebSocket route. Rammerhead handles the upgrade internally and passes the established `WebSocket` connection to your handler.
+
+<ParamField path="route" type="string | RegExp" required>
+  Path or pattern to match. String routes use exact matching; `RegExp` routes use `.test()`.
+</ParamField>
+
+<ParamField path="handler" type="(ws: WebSocket, req: IncomingMessage) => void" required>
+  Called once the WebSocket handshake completes. `ws` is the client connection.
+</ParamField>
+
+<ParamField path="websocketOptions" type="object" default="{}">
+  Options forwarded to `new WebSocket.Server(...)`. `noServer: true` is always applied automatically.
+</ParamField>
+
+<ResponseField name="returns" type="WebSocket.Server">
+  The underlying `ws` server instance for the route.
+</ResponseField>
+
+<Warning>
+  Throws `TypeError` if a route with the same path is already registered.
+</Warning>
+
+---
+
+### unregisterWS
+
+```js
+proxy.unregisterWS(route)
+```
+
+Removes a previously registered WebSocket route.
+
+<ParamField path="route" type="string | RegExp" required>
+  The same route value passed to `WS()`.
+</ParamField>
+
+<Warning>
+  Throws `TypeError` if the route does not exist.
+</Warning>
+
+---
+
+### getWSRoute
+
+```js
+proxy.getWSRoute(path, doDelete?)
+```
+
+Looks up a registered WebSocket route by path string.
+
+<ParamField path="path" type="string" required>
+  URL path to look up.
+</ParamField>
+
+<ParamField path="doDelete" type="boolean" default="false">
+  When `true`, the matched route is removed from the registry after being returned.
+</ParamField>
+
+<ResponseField name="returns" type="{ route, handler, wsServer } | null">
+  The route descriptor, or `null` if no match is found.
+</ResponseField>
+
+---
+
+### addToOnRequestPipeline
+
+```js
+proxy.addToOnRequestPipeline(onRequest, beginning?)
+```
+
+Adds a handler to the request pipeline. Handlers run in order for every HTTP request (and for WebSocket upgrade requests that hammerhead re-routes through `_onRequest`). Return `true` from a handler to stop processing and prevent the request from reaching hammerhead.
+
+<ParamField path="onRequest" type="async (req, res, serverInfo, isRoute, isWebsocket) => boolean | void" required>
+  Handler function. Receives:
+
+  - `req` — `http.IncomingMessage`
+  - `res` — `http.ServerResponse` (or `stream.Duplex` for WebSocket upgrades)
+  - `serverInfo` — `ServerInfo` computed by `getServerInfo`
+  - `isRoute` — `true` if the path matches a registered GET/POST/WS route
+  - `isWebsocket` — `true` if the request is a WebSocket upgrade
+</ParamField>
+
+<ParamField path="beginning" type="boolean" default="false">
+  When `true`, the handler is prepended to the pipeline so it runs before existing handlers. When `false` (default), it is appended.
+</ParamField>
+
+<Warning>
+  The `beginning` parameter has inverted semantics in the source: passing `true` calls `push` (appends to the end), while passing `false` (the default) calls `unshift` (prepends to the front). This means handlers added with `beginning: false` (the default) actually execute **first**, and handlers added with `beginning: true` execute **last**. Verify the order of your pipeline handlers against this behavior.
+</Warning>
+
+---
+
+### addToOnUpgradePipeline
+
+```js
+proxy.addToOnUpgradePipeline(onUpgrade, beginning?)
+```
+
+Adds a handler to the WebSocket upgrade pipeline. This is the only way to intercept the raw `head` buffer during a WebSocket upgrade, since hammerhead does not forward it through `_onRequest`.
+
+<ParamField path="onUpgrade" type="async (req, socket, head, serverInfo, isRoute) => boolean | void" required>
+  Handler function. Receives:
+
+  - `req` — `http.IncomingMessage`
+  - `socket` — `stream.Duplex`
+  - `head` — `Buffer` with any data received after the upgrade headers
+  - `serverInfo` — `ServerInfo`
+  - `isRoute` — `true` if the path matches a registered route
+</ParamField>
+
+<ParamField path="beginning" type="boolean" default="false">
+  Same prepend/append semantics as `addToOnRequestPipeline`.
+</ParamField>
+
+---
+
+### checkIsRoute
+
+```js
+proxy.checkIsRoute(req)
+```
+
+Returns `true` if the request matches any registered GET, POST, or WS route.
+
+<ParamField path="req" type="http.IncomingMessage | RegExp" required>
+  When passed an `IncomingMessage`, matches against HTTP routes and WebSocket routes by URL path. When passed a `RegExp`, checks WebSocket routes only.
+</ParamField>
+
+<ResponseField name="returns" type="boolean">
+  `true` if any matching route is found.
+</ResponseField>
+
+---
+
+### close
+
+```js
+proxy.close()
+```
+
+Shuts down the proxy server and closes the session store. Calls the parent `Proxy.close()` and then `proxy.openSessions.close()`.
+
+## Complete example
+
+```js
+const {
+  RammerheadProxy,
+  RammerheadSessionFileCache,
+  RammerheadLogging,
+  RammerheadJSFileCache
+} = require('rammerhead');
+
+const logger = new RammerheadLogging({ logLevel: 'info' });
+
+const proxy = new RammerheadProxy({
+  port: 8080,
+  crossDomainPort: 8081,
+  bindingAddress: '0.0.0.0',
+  logger,
+  loggerGetIP: (req) => req.headers['x-forwarded-for'] || req.socket.remoteAddress,
+  jsCache: new RammerheadJSFileCache('./js-cache', 200 * 1024 * 1024, 10000, false),
+  ssl: null
+});
+
+// Add a custom response header
+proxy.rewriteServerHeaders['x-proxied-by'] = () => 'rammerhead';
+
+// Attach a session store
+const store = new RammerheadSessionFileCache({ saveDirectory: './sessions', logger });
+store.attachToProxy(proxy);
+
+// Register a health-check endpoint
+proxy.GET('/health', (req, res) => {
+  res.end('ok');
+});
+
+// Register a WebSocket echo route
+proxy.WS('/echo', (ws) => {
+  ws.on('message', (msg) => ws.send(msg));
+});
+```

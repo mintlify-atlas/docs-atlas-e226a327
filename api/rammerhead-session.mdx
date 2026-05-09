@@ -1,0 +1,196 @@
+---
+title: "RammerheadSession class reference"
+description: "Complete reference for RammerheadSession, the per-user proxy session that wraps testcafe-hammerhead's Session with persistence and URL shuffling."
+---
+
+`RammerheadSession` extends testcafe-hammerhead's `Session` class with cookie and localStorage persistence, URL-shuffling dictionaries, and serialization support. Each user that navigates through the proxy gets exactly one session, identified by a random ID. Sessions are normally created and retrieved through a session store — you rarely instantiate `RammerheadSession` directly.
+
+<Note>
+  The recommended way to create sessions is through a session store's `add(id)` method after calling `store.attachToProxy(proxy)`. Direct construction is only needed when deserializing a previously serialized session or in advanced testing scenarios.
+</Note>
+
+## Constructor
+
+```js
+const session = new RammerheadSession(options);
+```
+
+<ParamField body="id" type="string" default="generateId()">
+  Unique session identifier. Defaults to a randomly generated alphanumeric string. Pass an explicit value when reconstructing a session from storage.
+</ParamField>
+
+<ParamField body="dontConnectToData" type="boolean" default="false">
+  When `true`, the constructor skips the call to `connectHammerheadToData()`. Use this when you need to set `session.data` from a deserialized source before connecting hammerhead's internal state to it. `DeserializeSession` uses this flag.
+</ParamField>
+
+<ParamField body="disableShuffling" type="boolean" default="false">
+  When `true`, `session.shuffleDict` is set to `null` and URL shuffling is not applied for this session. Shuffling is enabled by default.
+</ParamField>
+
+<ParamField body="prependScripts" type="string[]" default="[]">
+  Array of script URLs to inject into every proxied page before `rammerhead.js`. Useful for injecting custom initialization scripts.
+</ParamField>
+
+## Properties
+
+<ResponseField name="data" type="object">
+  Plain object that acts as the backing store for all session state (cookies, localStorage, `createdAt`, `lastUsed`, `shuffleDict`, and `injectable`). The `connectHammerheadToData` method wires hammerhead's internal properties to read and write through this object, so `data` always reflects the current session state and is safe to serialize.
+</ResponseField>
+
+<ResponseField name="createdAt" type="number">
+  Unix timestamp (milliseconds) when the session was created. Set once during construction and stored in `data.createdAt`.
+</ResponseField>
+
+<ResponseField name="lastUsed" type="number">
+  Unix timestamp (milliseconds) of the last time the session was accessed. Updated by calling `updateLastUsed()`. Session stores use this value to evict stale sessions.
+</ResponseField>
+
+<ResponseField name="externalProxySettings" type="object | null">
+  Upstream proxy configuration used by hammerhead when making outbound requests. When set, all requests from this session are forwarded through the specified upstream proxy.
+
+  <Expandable title="properties">
+    <ResponseField name="host" type="string" required>
+      Proxy host including port, e.g. `"proxy.example.com:3128"`.
+    </ResponseField>
+    <ResponseField name="hostname" type="string" required>
+      Proxy hostname without port.
+    </ResponseField>
+    <ResponseField name="port" type="string">
+      Proxy port as a string.
+    </ResponseField>
+    <ResponseField name="bypassRules" type="string[]">
+      List of hostname patterns to bypass the proxy.
+    </ResponseField>
+    <ResponseField name="proxyAuth" type="string">
+      Proxy authentication credentials in `user:password` format.
+    </ResponseField>
+    <ResponseField name="authHeader" type="string">
+      Raw `Proxy-Authorization` header value.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="overrideExternalProxySettings" type="object | null">
+  When non-null, this value takes precedence over `externalProxySettings` for outbound requests. Useful for server-side proxy enforcement that cannot be overridden by client-supplied settings.
+</ResponseField>
+
+<ResponseField name="shuffleDict" type="object | null">
+  The URL-shuffling character map dictionary for this session. Generated once by `StrShuffler.generateDictionary()` during construction. `null` when shuffling is disabled (`disableShuffling: true`). Clients fetch this dictionary from `/api/shuffleDict?id=<sessionId>` to decode proxied URLs.
+</ResponseField>
+
+## Methods
+
+### connectHammerheadToData
+
+```js
+session.connectHammerheadToData(dontCookie?)
+```
+
+Wires hammerhead's internal session properties (`createdAt`, `lastUsed`, `injectable`, `externalProxySettings`, `shuffleDict`, and optionally `cookies`) to read from and write to `session.data`. Call this after manually setting `session.data` when deserializing.
+
+<ParamField path="dontCookie" type="boolean" default="false">
+  When `true`, the cookie jar is not connected to `data`. Pass `true` when using `serializeSession`/`DeserializeSession` because those methods handle cookie serialization separately.
+</ParamField>
+
+---
+
+### updateLastUsed
+
+```js
+session.updateLastUsed()
+```
+
+Sets `session.lastUsed` to the current time (`Date.now()`). Session stores call this automatically on `get()`. Call it manually after any operation that counts as session activity.
+
+---
+
+### serializeSession
+
+```js
+const json = session.serializeSession()
+```
+
+Returns a JSON string containing the full session state: `data` and the serialized cookie jar. Use this to save a session to disk or transfer it between processes.
+
+<ResponseField name="returns" type="string">
+  A JSON string with shape `{ data: object, serializedCookieJar: object }`.
+</ResponseField>
+
+---
+
+### DeserializeSession *(static)*
+
+```js
+const session = RammerheadSession.DeserializeSession(id, serializedSession)
+```
+
+Reconstructs a `RammerheadSession` from a JSON string previously produced by `serializeSession()`.
+
+<ParamField path="id" type="string" required>
+  Session ID to assign to the restored session.
+</ParamField>
+
+<ParamField path="serializedSession" type="string" required>
+  JSON string as returned by `serializeSession()`.
+</ParamField>
+
+<ResponseField name="returns" type="RammerheadSession">
+  A fully initialized session with `data` and cookies restored.
+</ResponseField>
+
+<Warning>
+  Throws `Error` if `serializedSession` is missing `data` or `serializedCookieJar` fields, or if the JSON is malformed.
+</Warning>
+
+---
+
+### setExternalProxySettings
+
+```js
+session.setExternalProxySettings(proxy)
+```
+
+Convenience method (used internally by the session management routes) to configure an upstream proxy for this session. Setting to `null` clears the upstream proxy.
+
+<ParamField path="proxy" type="object | null" required>
+  An upstream proxy configuration object or `null` to remove it. Uses the same shape as `externalProxySettings`.
+</ParamField>
+
+## Example: creating and deserializing sessions
+
+<Tabs>
+  <Tab title="Via store (recommended)">
+    ```js
+    const { RammerheadProxy, RammerheadSessionMemoryStore } = require('rammerhead');
+    const { randomUUID } = require('crypto');
+
+    const proxy = new RammerheadProxy({ port: 8080 });
+    const store = new RammerheadSessionMemoryStore();
+    store.attachToProxy(proxy);
+
+    // Create a new session
+    const id = randomUUID();
+    const session = store.add(id);
+
+    // Retrieve it later
+    const sameSession = store.get(id);
+    ```
+  </Tab>
+  <Tab title="Direct construction">
+    ```js
+    const { RammerheadSession } = require('rammerhead');
+
+    // Create with a specific ID and no shuffling
+    const session = new RammerheadSession({
+      id: 'my-fixed-id',
+      disableShuffling: true
+    });
+
+    // Serialize to a string for storage
+    const serialized = session.serializeSession();
+
+    // Later, restore the session
+    const restored = RammerheadSession.DeserializeSession('my-fixed-id', serialized);
+    ```
+  </Tab>
+</Tabs>

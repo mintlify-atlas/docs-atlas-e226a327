@@ -1,0 +1,113 @@
+---
+title: "URLPath — query parameter utility"
+description: "Thin wrapper around the browser URL API that parses query parameters from proxy request paths without requiring a full base URL to be supplied each time."
+---
+
+`URLPath` extends the built-in `URL` class with two convenience methods for reading query parameters. It is used throughout Rammerhead's route handlers to extract values like `id`, `pwd`, `httpProxy`, and `origin` from incoming request URLs without the boilerplate of `new URL('http://foobar' + req.url).searchParams.get(...)`.
+
+## Source
+
+```js
+module.exports = class URLPath extends URL {
+    constructor(path) {
+        super(path, 'http://foobar');
+    }
+    get(param) {
+        return this.searchParams.get(param);
+    }
+    getParams() {
+        return Object.fromEntries(this.searchParams);
+    }
+};
+```
+
+## Constructor
+
+```js
+new URLPath(path)
+```
+
+<ParamField path="path" type="string" required>
+  A URL path string such as `/newsession?pwd=secret&foo=bar`. The path does not need a scheme or host — a dummy base URL (`http://foobar`) is used internally so that the standard `URL` parser can handle root-relative paths.
+</ParamField>
+
+```js
+const URLPath = require('./src/util/URLPath');
+
+const url = new URLPath('/editsession?id=abc123&enableShuffling=1');
+```
+
+Because `URLPath` extends `URL`, all standard `URL` properties (`pathname`, `searchParams`, `href`, etc.) are available in addition to the methods below.
+
+## Methods
+
+### get(param)
+
+Returns the value of a single query parameter, or `null` if the parameter is absent.
+
+```js
+get(param: string): string | null
+```
+
+<ParamField path="param" type="string" required>
+  The name of the query parameter to retrieve.
+</ParamField>
+
+```js
+const url = new URLPath('/sessionexists?id=abc123');
+
+url.get('id');  // 'abc123'
+url.get('pwd'); // null
+```
+
+### getParams()
+
+Returns all query parameters as a plain object. Keys are parameter names; values are their string values. When a parameter appears multiple times, the last value wins (standard `URLSearchParams` behaviour).
+
+```js
+getParams(): { [param: string]: string }
+```
+
+```js
+const url = new URLPath('/editsession?id=abc123&httpProxy=myproxy%3A8888&enableShuffling=1');
+
+url.getParams();
+// { id: 'abc123', httpProxy: 'myproxy:8888', enableShuffling: '1' }
+```
+
+## Usage in route handlers
+
+`URLPath` is used in every route handler in `setupRoutes.js` and `RammerheadProxy.js`. The following examples reflect real usage from those files.
+
+**Checking the password:**
+
+```js
+const { pwd } = new URLPath(req.url).getParams();
+if (config.password !== pwd) {
+    // reject request
+}
+```
+
+**Reading a single parameter:**
+
+```js
+// GET /sessionexists?id=<sessionId>
+const id = new URLPath(req.url).get('id');
+if (!id) {
+    // return bad request
+}
+```
+
+**Destructuring multiple parameters:**
+
+```js
+// GET /editsession?id=<id>&httpProxy=<host:port>&enableShuffling=<1|0>
+let { id, httpProxy, enableShuffling } = new URLPath(req.url).getParams();
+```
+
+**Extracting localStorage sync parameters:**
+
+```js
+// POST /syncLocalStorage?sessionId=<id>&origin=<origin>
+const { sessionId, origin } = new URLPath(req.url).getParams();
+```

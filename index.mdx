@@ -1,133 +1,93 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
-icon: 'star'
+title: "Rammerhead: self-hostable web proxy with sessions"
+description: "Rammerhead is a self-hostable web proxy built on testcafe-hammerhead with persistent sessions, localStorage sync, URL shuffling, and multi-core support."
 ---
 
-## Setting up
+Rammerhead is a self-hostable web proxy built on top of testcafe-hammerhead. It lets you deploy a fully configurable proxy server that works across a wide range of websites, with support for persistent sessions that preserve cookies and localStorage — even across devices.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Clone the repo, install dependencies, and have a proxy running in minutes
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Configuration" icon="sliders" href="/configuration">
+    Customize ports, SSL, sessions, caching, password protection, and more
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Core Concepts" icon="book" href="/concepts/sessions">
+    Understand sessions, URL shuffling, and the JS caching system
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="API Reference" icon="code" href="/api/rammerhead-proxy">
+    Explore the full public API — classes, utilities, and HTTP endpoints
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What Rammerhead does
 
-Everything you need to create world-class documentation.
+Rammerhead proxies web traffic through your server, rewriting all URLs and JavaScript on the fly so that the original site's scripts run in the context of your proxy domain. Each user gets an isolated **session** that tracks cookies, localStorage, and optionally a custom upstream proxy.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
+<CardGroup cols={2}>
+  <Card title="Session management" icon="user-shield" href="/concepts/sessions">
+    Persistent sessions with cookie and localStorage sync across devices
   </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
+  <Card title="URL shuffling" icon="shuffle" href="/concepts/url-shuffling">
+    Per-session character-map encoding to obfuscate proxied URLs
   </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
+  <Card title="JS caching" icon="database" href="/concepts/caching">
+    Disk and memory caches for rewritten JavaScript to reduce CPU load
   </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
+  <Card title="Multi-threading" icon="microchip" href="/deployment/multithreading">
+    Sticky-session cluster support for multi-core production deployments
   </Card>
-</Columns>
+</CardGroup>
 
-## Make your content agent ready
+## Getting started
 
-Make your docs work for humans and AI agents alike.
+<Steps>
+  <Step title="Clone and install">
+    Clone the repository and install dependencies with Node.js v16 or later.
 
-<Columns cols={2}>
-  <Card
-    title="Prompt component"
-    icon="robot"
-    href="/agent-ready/prompt"
-  >
-    Embed shareable AI prompts readers can copy or open in Cursor.
-  </Card>
-  <Card
-    title="Visibility"
-    icon="eye"
-    href="/agent-ready/visibility"
-  >
-    Show different content to humans and agents reading your docs.
-  </Card>
-  <Card
-    title="Contextual menu"
-    icon="bolt"
-    href="/agent-ready/contextual"
-  >
-    Give readers one-click access to Claude, ChatGPT, Cursor, and more.
-  </Card>
-  <Card
-    title="AI coding tools"
-    icon="wand-magic-sparkles"
-    href="/ai-tools/claude-code"
-  >
-    Set up Claude Code, Cursor, or Windsurf with Mintlify's skill.
-  </Card>
-</Columns>
+    ```bash
+    git clone https://github.com/binary-person/rammerhead.git
+    cd rammerhead
+    npm install
+    ```
+  </Step>
+  <Step title="Build client scripts">
+    Build the minified client-side hammerhead scripts that get injected into proxied pages.
 
-## Need inspiration?
+    ```bash
+    npm run build
+    ```
+  </Step>
+  <Step title="Configure">
+    Edit `src/config.js` to set your binding address, port, password, and other options. For persistent customizations that survive upstream updates, create a `config.js` in the project root to override defaults.
+  </Step>
+  <Step title="Start the proxy">
+    Launch the proxy server. By default it listens on `http://127.0.0.1:8080`.
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+    ```bash
+    node src/server.js
+    ```
+  </Step>
+</Steps>
+
+<Note>
+  The default password for creating new sessions is `sharkie4life`. Change the `password` field in `src/config.js` before deploying publicly, or set it to `null` to disable password protection.
+</Note>
+
+## Use as an npm package
+
+Rammerhead is also available as an npm package for embedding the proxy into your own Node.js application:
+
+```bash
+npm install rammerhead
+```
+
+```js
+const { RammerheadProxy, RammerheadSessionFileCache } = require('rammerhead');
+
+const proxy = new RammerheadProxy({ port: 8080, crossDomainPort: 8081 });
+const sessionStore = new RammerheadSessionFileCache({ saveDirectory: './sessions' });
+sessionStore.attachToProxy(proxy);
+```
+
+See the [npm integration guide](/guides/npm-integration) for a complete walkthrough.

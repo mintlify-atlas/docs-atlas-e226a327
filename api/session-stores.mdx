@@ -1,0 +1,302 @@
+---
+title: "Session store classes reference"
+description: "Reference for the three Rammerhead session store classes: abstract base, disk-backed FileCache, and in-memory MemoryStore for session lifecycle management."
+---
+
+Session stores are responsible for creating, retrieving, persisting, and expiring `RammerheadSession` objects. All stores implement the `RammerheadSessionAbstractStore` interface. Choose `RammerheadSessionFileCache` for production deployments that need sessions to survive restarts, and `RammerheadSessionMemoryStore` for development or stateless environments.
+
+## RammerheadSessionAbstractStore
+
+The abstract base class that all session stores extend. It cannot be instantiated directly. Concrete stores must implement `keys`, `has`, `get`, `add`, `delete`, and `addSerializedSession`.
+
+### Methods
+
+#### attachToProxy
+
+```js
+store.attachToProxy(proxy, removeExistingSessions?)
+```
+
+Wires the store to a `RammerheadProxy` instance by setting `proxy.openSessions = this`. Call this once after constructing both the proxy and the store.
+
+<ParamField path="proxy" type="RammerheadProxy" required>
+  The proxy instance to attach to.
+</ParamField>
+
+<ParamField path="removeExistingSessions" type="boolean" default="true">
+  When `true`, all sessions currently tracked by `proxy.openSessions` are closed before the store takes over.
+</ParamField>
+
+---
+
+#### keys
+
+```js
+store.keys()
+```
+
+<ResponseField name="returns" type="string[]">
+  Array of all session IDs currently tracked by the store.
+</ResponseField>
+
+---
+
+#### has
+
+```js
+store.has(id)
+```
+
+<ParamField path="id" type="string" required>
+  Session ID to check.
+</ParamField>
+
+<ResponseField name="returns" type="boolean">
+  `true` if the session exists in the store.
+</ResponseField>
+
+---
+
+#### get
+
+```js
+store.get(id, updateActiveTimestamp?)
+```
+
+Retrieves a session by ID.
+
+<ParamField path="id" type="string" required>
+  Session ID to retrieve.
+</ParamField>
+
+<ParamField path="updateActiveTimestamp" type="boolean" default="true">
+  When `true`, calls `session.updateLastUsed()` before returning.
+</ParamField>
+
+<ResponseField name="returns" type="RammerheadSession | undefined">
+  The session, or `undefined` if it does not exist.
+</ResponseField>
+
+---
+
+#### add
+
+```js
+store.add(id)
+```
+
+Creates a new session with the given ID and adds it to the store.
+
+<ParamField path="id" type="string" required>
+  Unique ID for the new session.
+</ParamField>
+
+<ResponseField name="returns" type="RammerheadSession">
+  The newly created session.
+</ResponseField>
+
+---
+
+#### delete
+
+```js
+store.delete(id)
+```
+
+Removes a session from the store.
+
+<ParamField path="id" type="string" required>
+  ID of the session to remove.
+</ParamField>
+
+<ResponseField name="returns" type="boolean">
+  `true` if the session existed and was deleted.
+</ResponseField>
+
+---
+
+#### addSerializedSession
+
+```js
+store.addSerializedSession(id, serializedSession)
+```
+
+Deserializes and imports a session that was previously exported with `session.serializeSession()`.
+
+<ParamField path="id" type="string" required>
+  ID to assign to the imported session.
+</ParamField>
+
+<ParamField path="serializedSession" type="string" required>
+  JSON string from `RammerheadSession.serializeSession()`.
+</ParamField>
+
+---
+
+#### close
+
+```js
+store.close()
+```
+
+Optional lifecycle method. `RammerheadSessionFileCache` overrides this to flush in-memory sessions to disk before shutdown. `RammerheadSessionMemoryStore` does not implement it.
+
+---
+
+## RammerheadSessionFileCache
+
+Extends `RammerheadSessionAbstractStore` with disk persistence. Active sessions are kept in a memory cache for fast access. Idle sessions are serialized to `.rhfsession` files on disk and reloaded on demand. A background interval periodically removes sessions that exceed `staleTimeout` or `maxToLive`.
+
+This is the recommended store for production deployments.
+
+### Constructor
+
+```js
+const store = new RammerheadSessionFileCache(options);
+```
+
+<ParamField body="saveDirectory" type="string" default="'<package_root>/sessions'">
+  Directory where session files are stored. The directory must already exist.
+</ParamField>
+
+<ParamField body="logger" type="RammerheadLogging" default="new RammerheadLogging({ logLevel: 'disabled' })">
+  Logger instance for store operations.
+</ParamField>
+
+<ParamField body="cacheTimeout" type="number" default="1200000">
+  Milliseconds of inactivity after which an in-memory session is flushed to disk. Default is 20 minutes (`1000 * 60 * 20`).
+</ParamField>
+
+<ParamField body="cacheCheckInterval" type="number" default="600000">
+  How often (in milliseconds) the background interval checks for sessions to flush. Default is 10 minutes (`1000 * 60 * 10`).
+</ParamField>
+
+<ParamField body="deleteUnused" type="boolean" default="true">
+  When `true`, sessions that were never used (i.e. `lastUsed === createdAt`) are deleted instead of being written to disk during a cache flush.
+</ParamField>
+
+<ParamField body="deleteCorruptedSessions" type="boolean" default="true">
+  When `true`, session files that fail JSON parsing are automatically deleted and a warning is logged. This happens when Node exits abruptly while writing a session file.
+</ParamField>
+
+<ParamField body="staleCleanupOptions" type="object | null">
+  Configuration for the background stale-session cleanup. Set to `null` to disable stale cleanup entirely. The class constructor defaults to `staleTimeout: 1 day`, `maxToLive: 4 days`, `staleCheckInterval: 1 hour`. The built-in server (`src/config.js`) overrides these to `staleTimeout: 3 days`, `maxToLive: null`, `staleCheckInterval: 6 hours`.
+
+  <Expandable title="staleCleanupOptions properties">
+    <ResponseField name="staleTimeout" type="number | null">
+      Sessions inactive for longer than this many milliseconds are deleted. Class default is 1 day (`1000 * 60 * 60 * 24`). Set to `null` to disable.
+    </ResponseField>
+    <ResponseField name="maxToLive" type="number | null">
+      Sessions older than this many milliseconds are deleted regardless of activity. Class default is 4 days (`1000 * 60 * 60 * 24 * 4`). Set to `null` to disable (the built-in server does this).
+    </ResponseField>
+    <ResponseField name="staleCheckInterval" type="number">
+      How often (in milliseconds) the stale-cleanup interval runs. Class default is 1 hour (`1000 * 60 * 60`).
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+---
+
+## RammerheadSessionMemoryStore
+
+Extends `RammerheadSessionAbstractStore` with a purely in-memory `Map`. All sessions are lost when the process exits. A background interval removes sessions that exceed `staleTimeout` or `maxToLive`.
+
+Use `RammerheadSessionMemoryStore` during development, in single-request test environments, or when session persistence is explicitly not required.
+
+### Constructor
+
+```js
+const store = new RammerheadSessionMemoryStore(options);
+```
+
+<ParamField body="logger" type="RammerheadLogging" default="new RammerheadLogging({ logLevel: 'disabled' })">
+  Logger instance for store operations.
+</ParamField>
+
+<ParamField body="staleTimeout" type="number | null" default="1800000">
+  Milliseconds of inactivity after which a session is deleted. Default is 30 minutes (`1000 * 60 * 30`). Set to `null` to disable.
+</ParamField>
+
+<ParamField body="maxToLive" type="number | null" default="14400000">
+  Maximum session lifetime in milliseconds regardless of activity. Default is 4 hours (`1000 * 60 * 60 * 4`). Set to `null` to disable.
+</ParamField>
+
+<ParamField body="cleanupInterval" type="number" default="60000">
+  How often (in milliseconds) the background cleanup interval runs. Default is 1 minute.
+</ParamField>
+
+---
+
+## Usage examples
+
+<Tabs>
+  <Tab title="FileCache">
+    ```js
+    const {
+      RammerheadProxy,
+      RammerheadSessionFileCache,
+      RammerheadLogging
+    } = require('rammerhead');
+    const { randomUUID } = require('crypto');
+
+    const logger = new RammerheadLogging({ logLevel: 'info' });
+    const proxy = new RammerheadProxy({ port: 8080, crossDomainPort: 8081, logger });
+
+    const store = new RammerheadSessionFileCache({
+      saveDirectory: './sessions',
+      logger,
+      cacheTimeout: 1000 * 60 * 15,       // flush after 15 min inactivity
+      staleCleanupOptions: {
+        staleTimeout: 1000 * 60 * 60 * 12, // delete after 12 h inactivity
+        maxToLive: 1000 * 60 * 60 * 72,    // delete after 3 days
+        staleCheckInterval: 1000 * 60 * 30  // check every 30 min
+      }
+    });
+
+    store.attachToProxy(proxy);
+
+    // Create a session
+    const id = randomUUID();
+    const session = store.add(id);
+
+    // Later in a request handler
+    const existing = store.get(id);
+
+    // Export and re-import a session
+    const json = existing.serializeSession();
+    store.addSerializedSession('imported-id', json);
+    ```
+  </Tab>
+  <Tab title="MemoryStore">
+    ```js
+    const {
+      RammerheadProxy,
+      RammerheadSessionMemoryStore
+    } = require('rammerhead');
+    const { randomUUID } = require('crypto');
+
+    const proxy = new RammerheadProxy({ port: 8080 });
+
+    const store = new RammerheadSessionMemoryStore({
+      staleTimeout: 1000 * 60 * 10,   // delete after 10 min inactivity
+      maxToLive: 1000 * 60 * 60,      // delete after 1 hour
+      cleanupInterval: 1000 * 30      // check every 30 seconds
+    });
+
+    store.attachToProxy(proxy);
+
+    const id = randomUUID();
+    store.add(id);
+
+    console.log(store.has(id));  // true
+    console.log(store.keys());   // [id]
+
+    store.delete(id);
+    console.log(store.has(id));  // false
+    ```
+  </Tab>
+</Tabs>
+
+<Tip>
+  Always call `store.close()` (or ensure Node's `process` `exit` handlers do so) when using `RammerheadSessionFileCache` in production. This triggers a final flush of in-memory sessions to disk so no session data is lost on graceful shutdown.
+</Tip>

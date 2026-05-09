@@ -1,0 +1,115 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "Rammerhead",
+  "projectDescription": "A self-hostable web proxy built on testcafe-hammerhead that supports sessions with persistent cookies and localStorage, URL shuffling, and multi-threading.",
+  "theme": "luma",
+  "primaryColor": "#848c8e",
+  "lightColor": "#11161e",
+  "darkColor": "#cfd0d2",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "configuration"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/sessions",
+              "concepts/url-shuffling",
+              "concepts/caching"
+            ]
+          },
+          {
+            "group": "Deployment",
+            "pages": [
+              "deployment/standalone",
+              "deployment/reverse-proxy",
+              "deployment/multithreading"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/npm-integration",
+              "guides/custom-pipeline",
+              "guides/session-management",
+              "guides/troubleshooting"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Classes",
+            "pages": [
+              "api/rammerhead-proxy",
+              "api/rammerhead-session",
+              "api/rammerhead-logging",
+              "api/session-stores",
+              "api/js-caches"
+            ]
+          },
+          {
+            "group": "Utilities",
+            "pages": [
+              "api/str-shuffler",
+              "api/url-path",
+              "api/add-static-files"
+            ]
+          },
+          {
+            "group": "HTTP Endpoints",
+            "pages": [
+              "api/endpoints"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Session-based proxying with persistent cookies and localStorage sync across devices",
+    "URL shuffling to obfuscate proxied URLs and bypass detection",
+    "Multi-threading support via sticky-session cluster for high-throughput deployments",
+    "Disk and memory JS cache for processed scripts to reduce memory usage",
+    "Configurable HTTP proxy chaining per session",
+    "Reverse proxy support with configurable server info rewriting",
+    "SSL/HTTPS support",
+    "Password-protected session creation",
+    "IP restriction per session",
+    "Extensible request/upgrade pipeline for custom middleware"
+  ],
+  "publicApiSurface": [
+    "RammerheadProxy",
+    "RammerheadSession",
+    "RammerheadLogging",
+    "RammerheadSessionAbstractStore",
+    "RammerheadSessionMemoryStore",
+    "RammerheadSessionFileCache",
+    "RammerheadJSAbstractCache",
+    "RammerheadJSFileCache",
+    "RammerheadJSMemCache",
+    "StrShuffler",
+    "generateId",
+    "addStaticFilesToProxy",
+    "URLPath",
+    "GET /needpassword",
+    "GET /newsession",
+    "GET /editsession",
+    "GET /deletesession",
+    "GET /sessionexists",
+    "GET /mainport",
+    "GET /api/shuffleDict",
+    "POST /syncLocalStorage"
+  ]
+}
